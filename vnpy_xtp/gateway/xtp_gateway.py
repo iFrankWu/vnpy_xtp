@@ -1,4 +1,11 @@
+"""XTP 行情和交易网关，由 XtpGateway.connect 建立柜台连接。
+
+仅在 A 进程设置 LPC_XTP_EXCLUDE_CLIENT_ID 为 B 的 XTP 登录客户号，
+仅在 B 进程设置 LPC_XTP_OWN_REPORTS_ONLY=1。两者均不设置时默认不过滤。
+"""
+
 import logging
+import os
 import traceback
 from time import sleep
 from typing import Any, Dict, List
@@ -33,6 +40,7 @@ from lpc_common.trader.position_data import PositionData
 from vnpy.trader.utility import get_folder_path, round_to, ZoneInfo, DateUtil
 
 from ..api import MdApi, TdApi, XTP_EXCHANGE_UNKNOWN
+from .report_filter import check_report_source, parse_report_filter
 
 # 交易所映射
 MARKET_XTP2VT: Dict[int, Exchange] = {
@@ -735,9 +743,13 @@ sz_level2_md_stock = ON
 
 
 class XtpTdApi(TdApi):
+    """由 XtpGateway 持有的交易接口，负责下单及柜台回报分发。
+
+    每次建立交易连接前固定来源规则，同一连接的实时和重传回报遵守同一规则。
+    """
 
     def __init__(self, gateway: XtpGateway):
-        """"""
+        """绑定接收事件的 gateway；连接前不排除任何客户端的订单。"""
         super().__init__()
 
         self.gateway: XtpGateway = gateway
@@ -746,6 +758,7 @@ class XtpTdApi(TdApi):
         self.userid: str = ""
         self.password: str = ""
         self.client_id: str = ""
+        self.report_filter = (None, False)
         self.server_ip: str = ""
         self.server_port: str = ""
         self.software_key: str = ""
@@ -781,7 +794,19 @@ class XtpTdApi(TdApi):
         self.gateway.write_error("交易接口报错", error)
 
     def onOrderEvent(self, data: dict, error: dict, session: int) -> None:
-        """委托状态更新"""
+        """处理柜台委托 data 和错误 error，更新订单缓存并推送状态，无返回值。
+
+        session 是接收会话，不能用来判断下单方。撤单和拒单也按原订单过滤。
+        """
+        # 1. 在更新缓存前过滤其他实例负责的订单，防止 CTA 将其当作人工委托保存。
+        skip, warning = check_report_source(
+            data, self.report_filter, getattr(self, "getClientIDByXTPID", None))
+        if warning:
+            logging.getLogger("error").error("XTP 委托回报来源不明，%s：%s", "跳过" if skip else "保留", warning)
+        if skip:
+            return
+
+        # 2. 只更新本实例负责的委托状态。
         if error["error_id"]:
             self.gateway.write_error("交易委托失败了！！", error)
             self.gateway.write_log(f"交易委托失败了2{data}")
@@ -829,9 +854,19 @@ class XtpTdApi(TdApi):
         self.gateway.on_order(copy(order))
 
     def onTradeEvent(self, data: dict, session: int) -> None:
-        """成交推送"""
-        # logging.getLogger().info(f"onTradeEvent:{data}")
+        """将成交 data 累计到本地订单并推送，必要时查询账户，无返回值。
 
+        session 仅标识接收会话；成交与委托必须按同一个 order_xtp_id 判断来源。
+        """
+        # 1. 其他实例的成交不能触发本地成交量累加、成交事件或资产查询。
+        skip, warning = check_report_source(
+            data, self.report_filter, getattr(self, "getClientIDByXTPID", None))
+        if warning:
+            logging.getLogger("error").error("XTP 成交回报来源不明，%s：%s", "跳过" if skip else "保留", warning)
+        if skip:
+            return
+
+        # 2. 只处理本实例负责的成交。
         symbol: str = data["ticker"]
         if len(symbol) == 8:
             direction: Direction = DIRECTION_OPTION_XTP2VT[data["side"]]
@@ -856,8 +891,8 @@ class XtpTdApi(TdApi):
             gateway_name=self.gateway_name
         )
 
-        if trade.orderid in self.orders:
-            order: OrderData = self.orders[trade.orderid]
+        order = self.orders.get(trade.orderid)
+        if order is not None:
             order.traded += trade.volume
 
             if order.traded < order.volume:
@@ -869,7 +904,7 @@ class XtpTdApi(TdApi):
             self.gateway.write_log(f"成交找不到对应委托{trade.orderid}")
 
         self.gateway.on_trade(trade)
-        if order.status in [Status.PARTTRADED,Status.ALLTRADED]:
+        if order is not None and order.status in [Status.PARTTRADED, Status.ALLTRADED]:
             # 每次成交时 触发资产更新
             self.query_account()
             self.query_credit_asset()
@@ -1055,8 +1090,24 @@ class XtpTdApi(TdApi):
             log_level: int,
             local_ip:str
     ) -> None:
-        """连接服务器"""
+        """使用 userid、password 和 client_id 登录 server_ip、server_port 指定的交易柜台。
 
+        software_key、log_level、local_ip 分别为授权码、日志级别和本地地址。
+        首次连接在订阅公共流前校验来源配置；配置错误或缺少 SDK 能力时拒绝启用，
+        防止同账户双实例在未隔离回报时开始接收重传。无返回值。
+        """
+        # 1. 未启用过滤时，兼容没有来源查询接口的旧版交易扩展。
+        if not self.connect_status:
+            match_id, only_own = parse_report_filter(
+                os.getenv("LPC_XTP_EXCLUDE_CLIENT_ID"), os.getenv("LPC_XTP_OWN_REPORTS_ONLY"), client_id)
+            if match_id is not None and not callable(getattr(self, "getClientIDByXTPID", None)):
+                raise RuntimeError("XTP 交易扩展缺少 getClientIDByXTPID，无法过滤交易回报")
+            self.report_filter = (match_id, only_own)
+            if match_id is not None:
+                logging.getLogger().info("XTP 委托及成交回报过滤：本机客户号=%s，%s客户号=%s",
+                                         client_id, "仅收" if only_own else "排除", match_id)
+
+        # 2. 沿用原有交易登录及公共流订阅流程。
         self.userid = userid
         self.password = password
         self.client_id = client_id
