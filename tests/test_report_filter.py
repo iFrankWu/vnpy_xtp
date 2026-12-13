@@ -7,6 +7,7 @@
 import importlib.util
 import os
 import sys
+import tempfile
 import unittest
 from datetime import timezone
 from pathlib import Path
@@ -85,6 +86,17 @@ class ReportFilterTest(unittest.TestCase):
         self.api.onTradeEvent(self.data, 1)
         self.gateway.on_trade.assert_called_once()
         self.api.query_account.assert_called_once()
+
+    def test_runtime_directory_does_not_use_formal_folder(self):
+        """B 的柜台目录独立创建，回报仍然只按 B 的登录号筛选。"""
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "xtp_gray")
+            with patch.dict(os.environ, {"LPC_XTP_RUNTIME_DIR": directory}):
+                self._connect("", "1", 22)
+            self.assertTrue(os.path.isdir(directory))
+            self.assertEqual(self.api.runtime_dir, directory)
+            self.assertEqual(self.api.report_filter, (22, True))
+            self.api.createTraderApi.assert_called_once_with(22, directory.encode("GBK"), 0)
 
     def test_unconfigured_gateway_never_queries_source(self):
         """未设置变量时不调用 SDK 查询，即使收到演示中的 B 订单也照常处理。"""

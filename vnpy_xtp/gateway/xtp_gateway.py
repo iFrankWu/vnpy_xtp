@@ -2,6 +2,7 @@
 
 仅在 A 进程设置 LPC_XTP_EXCLUDE_CLIENT_ID 为 B 的 XTP 登录客户号，
 仅在 B 进程设置 LPC_XTP_OWN_REPORTS_ONLY=1。两者均不设置时默认不过滤。
+B 用 LPC_XTP_RUNTIME_DIR 隔离柜台流文件；未配置时沿用网关原目录。
 """
 
 import logging
@@ -759,6 +760,8 @@ class XtpTdApi(TdApi):
         self.password: str = ""
         self.client_id: str = ""
         self.report_filter = (None, False)
+        # 订单进程在登录前检查网关是否具备独立目录能力，连接时记录实际目录。
+        self.runtime_dir = ""
         self.server_ip: str = ""
         self.server_port: str = ""
         self.software_key: str = ""
@@ -1118,8 +1121,12 @@ class XtpTdApi(TdApi):
         self.local_ip = local_ip
 
         if not self.connect_status:
-            path: str = str(get_folder_path(self.gateway_name.lower())).encode("GBK")
-            self.createTraderApi(self.client_id, path, log_level)
+            # B 路使用独立运行目录，避免和正式服务共用柜台流文件。
+            directory = os.environ.get("LPC_XTP_RUNTIME_DIR", "").strip()
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            self.runtime_dir = directory or str(get_folder_path(self.gateway_name.lower()))
+            self.createTraderApi(self.client_id, self.runtime_dir.encode("GBK"), log_level)
 
             self.setSoftwareKey(self.software_key)
             self.subscribePublicTopic(0)
