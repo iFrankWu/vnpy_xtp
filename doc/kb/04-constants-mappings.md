@@ -1,6 +1,6 @@
 # 第 4 册 · 映射与常量速查
 
-> 全部表格逐条核对自 `vnpy_xtp/gateway/xtp_gateway.py` 头部（35–176 行）与 `vnpy_xtp/api/xtp_constant.py`。
+> 全部表格逐条核对自 `vnpy_xtp/gateway/xtp_gateway.py` 头部（47–168 行）与 `vnpy_xtp/api/xtp_constant.py`。
 > 改任何一侧都要同步另一侧；新增业务类型先查第 4.4 节。
 
 ## 4.1 交易所：两套编号并存（重要陷阱）
@@ -56,7 +56,7 @@ XTP SDK 官方枚举是 `XTP_EXCHANGE_SH=1 / XTP_EXCHANGE_SZ=2`（见 4.5 常量
   （1 限价、2 最优五档即时成交剩余撤销、4 对手方最优、5 全部或撤、8 限价即撤 …）、
   side 1–12/21–29（含两融与担保品划转 27/28/29）、行情类型、开平、业务类型等。
 - **双份文件**：`vnpy_xtp/api/xtp_constant.py` 与 `vnpy_xtp/api/generator/xtp_constant.py` 逐字节相同
-  （`diff` 为空）。前者是 `api/__init__.py` 里 `import *` 生效的一份；commit `f5dba85` 手工拷贝了一份进 api 根。
+  （`diff` 为空）。前者是 `api/__init__.py` 里 `import *` 生效的一份。
   改常量必须同时改两份，否则下次从 generator 重新生成会悄悄回退。
 - `XTP_EXCHANGE_UNKNOWN=3` 被 `subscribe_all_tickets` 用作「沪深全市场」参数。
 

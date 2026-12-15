@@ -7,7 +7,7 @@
 > 这份知识库分「总索引 + 4 册」。所有结论都对着代码核对过；仓内旧文档与代码不符的地方在第 1 册
 > 「文档与代码漂移」一节逐条列出，以代码为准。不确定的内容一律标注「待确认」，不做臆测。
 >
-> **代码基线**：`main` @ `a231373`（「去掉已弃用的 MIT 许可证分类器…」）。本知识库位于 `doc/kb/`。
+> **代码基线**：`main` @ `cdf1bdb`（2026-12-13「订单服务 B 使用独立柜台目录…」）。本知识库位于 `doc/kb/`。
 
 ## 1. 分册导航
 
@@ -25,14 +25,14 @@
                  vnpy (事件引擎 / MainEngine)
                           ▲ on_tick / on_order / on_trade / on_account / on_position
                           │
-        vnpy_xtp/gateway/xtp_gateway.py   （1251 行，唯一网关文件）
+        vnpy_xtp/gateway/xtp_gateway.py   （1309 行，唯一网关文件）
         ├── XtpGateway   连接装配、query_last_price、股票名称/ST 缓存
         ├── XtpMdApi(MdApi)    行情：订阅、去重、断线重连、UDP 配置生成
         └── XtpTdApi(TdApi)    交易：登录、下单/撤单、回报、查询
                           │
         vnpy_xtp/api/__init__.py（无条件 import 两个扩展模块）
         ├── vnxtpmd  ← 编译自 api/vnxtp/vnxtpmd/  ← 链接 libxtpxquoteapi.so（Pro 行情，XTPX::API）
-        ├── vnxtptd  ← 编译自 api/vnxtp/vnxtptd/  ← 链接 libxtptraderapi.so（旧交易，XTP::API；Linux 库当前缺位，见待确认）
+        ├── vnxtptd  ← 编译自 api/vnxtp/vnxtptd/  ← 链接 libxtptraderapi.so（旧交易，XTP::API；api/libs/ 副本缺位，api/ 根有库且已跟踪，Linux 可编译 vnxtptd）
         └── xtp_constant.py（XTP 常量）
                           │
         api/libs/ 与 api/ 下的 SDK 二进制（头文件在 api/include/）
@@ -55,7 +55,7 @@
 | `setup.py` | 编译入口；`_has_trader_lib()` 门控 vnxtptd |
 | `setup.cfg` | 发行口径：`lpc-xtp` 2.2.32.2.1 |
 | `deploy_vnpy_xtp.sh`、`script/deploy_xtp_pro_linux.sh` | 两种部署形态，见第 1 册 |
-| `doc/xtp_pro_market_data_migration.md` | 2026-05-21 的 Pro 行情迁移方案（计划文档，落地度见其 §8） |
+| `doc/xtp_pro_market_data_migration.md` | 2026-05-24 的 Pro 行情迁移方案（计划文档，落地度见其 §8） |
 
 ## 4. 版本与打包口径（以代码为准）
 
@@ -94,6 +94,6 @@
 
 ## 8. 基线说明
 
-- 代码基线：`main` @ `a231373`；工作区基于 `iFrankWu/vnpy_xtp` 全新克隆，未携带本地未提交改动。
+- 代码基线：`main` @ `cdf1bdb`；工作区基于 `iFrankWu/vnpy_xtp` 全新克隆，未携带本地未提交改动。
 - 编写时主工作区另有 2 项未提交改动（`.flake8`、`.gitignore`），与本知识库结论无关，未纳入依据。
 - 本次只新增 `doc/kb/` 下的文档，未修改任何代码与原有文档。
