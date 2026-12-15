@@ -1,7 +1,7 @@
 # 第 2 册 · 交易链路
 
 > 覆盖：`XtpTdApi` 的登录/会话、下单与撤单的字段组装、两融分支、委托/成交回报与状态机、
-> 资金/持仓/信用查询。事实来源：`vnpy_xtp/gateway/xtp_gateway.py`（交易部分 527–1251 行）
+> 资金/持仓/信用查询。事实来源：`vnpy_xtp/gateway/xtp_gateway.py`（交易部分 `class XtpTdApi` 746–1309 行）
 > 与 `vnpy_xtp/api/vnxtp/vnxtptd/`（pybind11 封装，头文件 GBK 编码）。
 
 ## 2.1 交易 API 栈（以代码为准）
@@ -43,8 +43,8 @@
 两融（`margin_trading=True`，由 `onQueryAsset` 见 `account_type==1` 置位）：
 
 - 融资买入（`req.get_is_buy_with_rongzi()` 为真，vnpy 侧扩展字段）：`side = DIRECTION_STOCK_VT2XTP[(direction, offset)]`、`business_type=4`。
-- 信用普通交易：`business_type=4`、`side` 按 `(direction, Offset.NONE)` 查表——代码注释写明对应柜台的
-  担保品买/卖（28/29 语义）。
+- 信用普通交易：`business_type=4`、`side` 按 `(direction, Offset.NONE)` 查表，实际得到 1/2（买/卖）；
+  代码注释里的担保品买/卖 28/29 未落地。
 - 普通账户：`business_type=0`，`side = DIRECTION_STOCK_VT2XTP[(direction, Offset.NONE)]`（买=1，卖=2）。
 
 下单后本地立即 `req.create_order_data(orderid, gateway_name)` 生成 SUBMITTING 委托推给 vnpy，
@@ -81,7 +81,7 @@
   网关代码未做去重。
 - 本地累计 `order.traded += trade.volume` 后改判 PARTTRADED/ALLTRADED 并重推 `on_order`；找不到委托时写
   「成交找不到对应委托」日志。
-- 每次成交后 `query_account() + query_credit_asset()` 触发资产刷新。
+- 找到委托且状态为部分/全部成交时才 `query_account() + query_credit_asset()` 触发资产刷新。
 
 ## 2.6 查询链路
 
@@ -98,12 +98,11 @@
 ## 2.7 定时查询（`init_query` / `process_timer_event`）
 
 - 注册 `EVENT_TIMER`；交易时段（9:30–11:30、13:00–15:00）内**跳过**一切定时查询（性能保护）。
-- 轮转队列 `query_functions` 当前只保留 `[query_position]`（`query_account` 已被注释掉，资金改为成交驱动）。
+- `init_query` 启动时查一次 `query_account()`/`query_credit_asset()`；轮转队列 `query_functions` 只保留
+  `[query_position]`（`query_account` 在队列里已被注释掉，资金改为成交驱动）。
 
 ## 2.8 已知边界（代码事实）
 
-- `onTradeEvent` 中「成交找不到对应委托」分支：`order` 未定义，随后的
-  `if order.status in [PARTTRADED, ALLTRADED]` 会抛 `UnboundLocalError`（回报链路会断一次）。修复属代码任务，本册只登记事实。
 - `XtpTdApi.__init__` 中 `userid/client_id/server_port` 等标注为 str，实际赋 int/str 混用，类型注解不可信。
 - 交易登录失败靠递归 `login_server()` 重试，最长约 3 小时；期间无 timer 兜底。
 

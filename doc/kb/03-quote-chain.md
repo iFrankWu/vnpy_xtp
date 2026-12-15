@@ -1,7 +1,7 @@
 # 第 3 册 · 行情链路（XTP Pro）
 
 > 覆盖：Pro 行情封装 vnxtpmd、订阅与重连策略、tick 转换与丢弃规则、UDP 行情配置文件生成、
-> 全市场查询。事实来源：`vnpy_xtp/gateway/xtp_gateway.py`（行情部分 264–760 行）
+> 全市场查询。事实来源：`vnpy_xtp/gateway/xtp_gateway.py`（行情部分 `class XtpMdApi` 366–745 行）
 > 与 `vnpy_xtp/api/vnxtp/vnxtpmd/`。迁移背景见 `../xtp_pro_market_data_migration.md`。
 
 ## 3.1 行情 API 栈（以代码为准）
@@ -34,7 +34,8 @@
 - `re_subscribe()`：先对全部已登记标的 `unSubscribeMarketData` 再重新 `subscribeMarketData`
   ——类 docstring 说明：重连时 XTP 侧可能变成全市场订阅，双方都处理不过来，所以先退订再订。
   原「UDP 不重订阅」的分支已注释掉（代码现状：TCP/UDP 一视同仁重订阅；类 docstring 第 8 条说法滞后）。
-- 非订阅 tick 防御：`onDepthMarketData` 里不在 `subscribe_request_list` 的 tick 直接丢弃并打 error 日志
+- 非订阅 tick 防御：`onDepthMarketData` 用 `__is_sub_symbol` 按代码比对 `subscribe_request_list`，只比较
+  `symbol`、未校验交易所——同代码不同交易所的 tick 会放行；不在列表的 tick 丢弃并打 error 日志
   （`subscribe_all` 时放行）。
 
 ## 3.4 UDP 行情配置文件自动生成（`_generate_quote_config`）

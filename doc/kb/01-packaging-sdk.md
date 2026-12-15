@@ -1,7 +1,7 @@
 # 第 1 册 · 打包、发行与 SDK
 
 > 覆盖：fork 与发行口径、setup.py 编译门控、SDK 二进制与头文件布局、两套部署脚本、生成器目录、文档与代码漂移清单。
-> 所有事实取自 `main` @ `a231373`。
+> 所有事实取自 `main` @ `cdf1bdb`。
 
 ## 1.1 fork 与发行口径
 
@@ -23,7 +23,7 @@
 - **一致性风险（代码事实）**：`vnpy_xtp/api/__init__.py` 只有 3 行，无条件
   `from .vnxtpmd import MdApi` / `from .vnxtptd import TdApi`。如果构建机上交易库缺位导致
   vnxtptd 未编译，import `vnpy_xtp.api` 会直接 ImportError——行情-only 的构建方式在当前
-  `__init__.py` 下不可用。→ 待确认（见 1.7）。
+  `__init__.py` 下不可用。→ 当前仓内 `api/libxtptraderapi.so` 存在，门控通过（见 1.3）。
 
 ## 1.3 SDK 二进制与头文件在仓内的布局
 
@@ -32,7 +32,7 @@
 | `vnpy_xtp/api/include/xtp/` | SDK 头文件 | 含 Pro 行情头 `xtpx_quote_api.h`（namespace `XTPX::API`）与旧交易头 `xtp_trader_api.h`（`XTP::API`） |
 | `vnpy_xtp/api/libs/libxtpxquoteapi.so` | Pro 行情 Linux 库（约 2.7M） | 编译期链接对象 |
 | `vnpy_xtp/api/libxtpxquoteapi.so` | 同一库的运行时副本 | 配合 `$ORIGIN` 运行时加载 |
-| `vnpy_xtp/api/libs/libxtptraderapi.so`、`vnpy_xtp/api/libxtptraderapi.so` | 交易 Linux 库（约 2.1M） | **git 跟踪状态见待确认 1.7**：若不在仓内，Linux 克隆构建时 vnxtptd 不编译 |
+| `vnpy_xtp/api/libxtptraderapi.so` | 交易 Linux 库（2177040 字节，git 跟踪） | `api/libs/` 副本缺位；`api/` 根有库且已跟踪，`setup.py:13-16` 的 `_has_trader_lib()` 接受该路径，Linux 可编译 vnxtptd |
 | `vnpy_xtp/api/libs/xtptraderapi.dll/.lib`、`xtpxquoteapi.dll/.lib` | Windows 库与导入库 | 在仓内 |
 | `vnpy_xtp/api/xtptraderapi.dll`、`xtpxquoteapi.dll` | Windows 运行时副本 | 由部署脚本从 `libs/` 拷贝 |
 
@@ -65,13 +65,12 @@
 | 2 | README/CHANGELOG 未提及 Pro 行情、lpc-xtp | `setup.cfg` 已改 `lpc-xtp`；`doc/xtp_pro_market_data_migration.md` 是迁移方案 | 旧文档属上游历史，fork 后的事实看本知识库 |
 | 3 | README 的使用示例面向上游原始行为 | 网关已加订阅去重、过期 tick 丢弃、自动重连、两融/ST 支持等 LPC 改动 | 见第 2、3 册 |
 | 4 | 迁移文档是「方案」时态 | setup/部署脚本已按「行情先行」落地；交易链路未迁移 | 迁移文档 §8 的 TODO 8.1–8.4 落地度 → 待确认（1.7） |
-| 5 | 跟踪了 `build/lib.win-amd64-cpython-310/`、`cpp/buildWin64/`、`.vs/` 等构建产物 | 确实在 git 索引里 | 属仓库历史卫生问题，勿在这些路径找源码 |
 
 ## 1.7 待确认
 
-1. **Linux 交易库是否在 git 里**：主工作区 `api/libs/libxtptraderapi.so`、`api/libxtptraderapi.so` 存在，
-   但本知识库编写时未逐字节核对它们是否被 git 跟踪。若不在，则任何 Linux 克隆都构建不出 vnxtptd，
-   而 `api/__init__.py` 无条件 import vnxtptd 会让整个包不可用——这决定了「线上交易进程实际装的是什么包」。
+1. **Linux 交易库跟踪状态（已核对；线上包仍待确认）**：`vnpy_xtp/api/libxtptraderapi.so` 已被 git 跟踪（2177040 字节），
+   `api/libs/libxtptraderapi.so` 不存在；`setup.py:13-16` 的 `_has_trader_lib()` 接受 `api/` 根路径，
+   Linux 克隆可编译 vnxtptd。线上交易进程实际装的是什么包，仍见下条。
 2. **线上运行版本**：线上 lpc-stock 进程安装的 lpc-xtp 版本、所在机器、启动方式，本地无从核实。
 3. **迁移文档 §8 TODO 8.1–8.4** 的完成度（其中交易链路迁移、ticker_status 利用等项）。
 4. **XTP Pro SDK 的具体版本号**：commit 说明写 1.1.0-r.1，`getApiVersion` 实测值未在本环境验证。
